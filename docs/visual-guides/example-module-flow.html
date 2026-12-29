@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ko"><meta charset="utf-8">
+<!-- 모듈 흐름도 예시. 37줄까지만 읽으면 된다. 새로 만들 때는 이 파일을 복사한 뒤 FLOW만 바꾼다. -->
+<body>
+<script>
+const FLOW={
+title:'예시: 모듈 흐름',
+intro:'입력을 받아 계산하고 출력하는 구조예요.',
+// [이름, 시작 열, 끝 열]
+zones:[['플랫폼 · 입출력을 다루는 쪽',1,2],['로직 · 계산과 판단을 하는 쪽',4,5]],
+// id:[이름, 역할, 열(1~), 행(0~), 종류, 방향]  종류: 생략=모듈, 'ext'=바깥 요소, 'bar'=영역 사이 경계(행은 무시)
+nodes:{
+USER:['사용자','명령 입력',1,0,'ext'],
+TIMER:['타이머','주기 신호',2,0,'ext'],
+CMD:['command','명령 접수',1,1],
+TASK:['task','주기 실행',2,1],
+OUT:['output','출력 쓰기',2,2],
+API:['API','logic.h',3,1,'bar','플랫폼 → 로직'],
+CALC:['calc','출력값 계산',4,1],
+STATE:['state','상태 판단',5,1],
+DEV:['장치','제어 대상',2,3.2,'ext']},
+// id:[묶음, 이름, 설명, 단계[[연결, 설명, 함수, 실행 문맥]], 표(선택)]
+// 연결: A>B 요청, A~B 값. 한 단계에 여러 개면 공백으로 구분
+views:{
+cycle:['평소 동작','제어 1주기','주기마다 값을 계산해서 내보내요.',[
+['TIMER>TASK','정해진 시각에 깨어나요','task_run()','태스크'],
+['TASK>API API>CALC CALC>STATE','계산을 시켜요. 동작 상태일 때만 계산해요','logic_step()','태스크'],
+['CALC~API API~TASK','계산한 값을 돌려받아요','logic_step()의 결과','태스크'],
+['TASK>OUT OUT>DEV','값을 장치에 써요','output_write()','태스크']],
+// 표의 칸: '값' 또는 ['값', 합칠 칸 수, 강조 1]
+{title:'1주기 안의 순서',head:['구간','깨어남','계산','출력'],rows:[['모듈','task',['calc, state',1,1],'output'],['단계','1',['2~3'],'4']],note:'계산은 다음 주기 전에 끝나야 해요.'}],
+stop:['이상·보호','정지','명령을 받으면 출력을 꺼요.',[
+['USER>CMD CMD>TASK','정지 명령을 전달해요','command_stop()','사용자 요청'],
+['TASK>API API>STATE','정지 상태로 바꿔요','logic_stop()','태스크'],
+['TASK>OUT OUT>DEV','출력을 0으로 써요','output_off()','태스크']]]},
+note:'함수 이름은 예시예요.'};
+</script>
+<!-- 여기부터는 화면을 그리는 공통 코드. 읽거나 고칠 필요 없음 -->
+<script>
+{
+const CSS=`
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d0e18);--ink:light-dark(#14110f,#ecebf2);--dim:light-dark(#5c5b66,#a5a4b5);--line:light-dark(#cfced8,#3a3b4d);--soft:light-dark(#f1f1f5,#181a29);--blue:light-dark(#1d2bd8,#93a0ff);--val:light-dark(#b34700,#ffab6b);--on:light-dark(#fff,#0d0e18)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Pretendard,"Malgun Gothic","Apple SD Gothic Neo",sans-serif;word-break:keep-all;overflow-wrap:break-word}
+main{max-width:1760px;margin:auto;padding:24px max(2.5vw,16px) 48px}
+h1{font-size:32px;line-height:1.2;margin:0 0 4px}h2{font-size:21px;line-height:1.3;margin:0 0 4px}
+p{margin:0 0 12px}.dim{color:var(--dim)}
+.key{display:grid;gap:10px 28px;margin:16px 0 4px;padding:14px 16px;background:var(--soft);border-radius:8px;font-size:15px;line-height:1.5}
+@media(min-width:900px){.key{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.key div{display:grid;grid-template-columns:58px 1fr;gap:12px;align-items:start}
+.key svg{display:block;width:58px;height:24px}.key b{display:block}
+#tabs{display:grid;gap:8px;margin:14px 0 20px}
+#tabs div{display:flex;flex-wrap:wrap;gap:8px;align-items:center}#tabs span{width:92px;font-size:14px;color:var(--dim)}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left}
+#tabs button{border:1px solid var(--line);border-radius:6px;padding:6px 13px;min-height:44px;font-size:15px}
+#tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.map{display:grid;gap:28px;align-items:start}
+@media(min-width:1180px){.map{grid-template-columns:minmax(0,1fr) 400px}}
+.scroll{overflow-x:auto}
+#svg{display:block;width:100%;height:auto}
+#svg text{fill:var(--ink);font-family:inherit;text-anchor:middle}
+#svg .zone{text-anchor:start;font-size:15px;font-weight:700;fill:var(--dim)}
+.n rect{fill:var(--bg);stroke:var(--ink);stroke-width:1.6}.n.ext rect{stroke-dasharray:5 4}
+.n.off rect{stroke:var(--line)}.n.off text{opacity:.38}
+.e{fill:none;stroke:var(--blue);stroke-width:2.2}.e.v{stroke:var(--val);stroke-dasharray:6 4}.fade{opacity:.1}
+ol{margin:0;padding:0;list-style:none;border-bottom:1px solid var(--line)}
+li button{display:grid;grid-template-columns:26px 1fr;gap:10px;width:100%;padding:8px 6px;border-top:1px solid var(--line);font-size:15px;line-height:1.5}
+li button:hover,li button[aria-pressed=true]{background:var(--soft)}
+.num{width:24px;height:24px;border-radius:50%;background:var(--ink);color:var(--bg);font-size:13px;font-weight:700;display:grid;place-items:center}
+.ctx{display:block;font-size:13px;color:var(--dim)}.rq{color:var(--blue)}.vl{color:var(--val)}
+code{display:block;font:13px/1.5 Consolas,"D2Coding",Menlo,monospace;color:var(--dim);overflow-wrap:anywhere}
+.tl{margin-top:20px}.tl table{width:100%;min-width:640px;border-collapse:collapse;font-size:15px;line-height:1.45}
+.tl th,.tl td{border:1px solid var(--line);padding:8px 10px;text-align:center}.tl th:first-child{width:124px;text-align:left}
+.tl thead th{background:var(--soft)}.tl .hot{background:var(--blue);color:var(--on);font-weight:700}.tl p{margin:8px 0 0;font-size:15px}
+.err{white-space:pre-wrap;color:var(--val);font-weight:700}`;
+document.head.insertAdjacentHTML('beforeend',`<meta name="viewport" content="width=device-width,initial-scale=1"><style>${CSS}</style>`);
+document.title=FLOW.title;
+
+/* 격자(열 1부터, 행 0부터)를 좌표로 바꾼다 */
+const PX=216,PY=130,N={},V=FLOW.views,$=s=>document.querySelector(s);
+const inner=Object.values(FLOW.nodes).filter(n=>n[4]!='ext'&&n[4]!='bar').map(n=>n[3]);
+const top=Math.min(...inner),bot=Math.max(...inner),yOf=r=>20+r*PY;
+for(const[k,[n,r,c,row,kind,dir]]of Object.entries(FLOW.nodes)){
+  const bar=kind=='bar',w=bar?110:160;
+  N[k]={n,r,kind,dir,bar,w,x:30+(c-1)*PX+(160-w)/2,y:bar?yOf(top):yOf(row),h:bar?(bot-top)*PY+58:58}}
+const BW=Math.max(...Object.values(N).map(n=>n.x+n.w))+30,BH=Math.max(yOf(bot)+116,...Object.values(N).map(n=>n.y+n.h+20));
+
+const parse=t=>t.trim().split(/\s+/).map(e=>{const m=e.match(/^(\w+)([>~])(\w+)$/);
+  if(!m)throw Error(`연결 형식 오류: "${e}" (A>B 또는 A~B)`);
+  for(const k of[m[1],m[3]])if(!N[k])throw Error(`nodes에 없는 id: "${k}" (연결 "${e}")`);
+  return[m[1],m[3],m[2]=='~']});
+let used=[];
+const curve=(s,c,t,u)=>[0,1].map(i=>(1-u)**2*s[i]+2*u*(1-u)*c[i]+u*u*t[i]);
+function ends(p,q){
+  if(p.bar){const x=q.x>p.x?p.x+p.w:p.x,cy=q.y+q.h/2;
+    return[0,-30,30,-60,60].map(d=>[x,Math.min(Math.max(cy+d,p.y+14),p.y+p.h-14)])}
+  return[.25,.5,.75].flatMap(t=>[[p.x+p.w*t,p.y],[p.x+p.w*t,p.y+p.h],[p.x,p.y+p.h*t],[p.x+p.w,p.y+p.h*t]])}
+/* 다른 상자와 이미 그린 선을 가장 적게 지나는 곡선을 고른다 */
+function route(a,b){
+  const A=N[a],Z=N[b];let best,bs=Infinity;
+  for(const s of ends(A,Z))for(const t of ends(Z,A)){
+    const dx=t[0]-s[0],dy=t[1]-s[1],L=Math.hypot(dx,dy)||1;
+    for(const d of[0,28,-28,60,-60,110,-110,180,-180,260,-260]){
+      const c=[(s[0]+t[0])/2-dy/L*d,(s[1]+t[1])/2+dx/L*d],mid=curve(s,c,t,.5);
+      let sc=L+Math.abs(d)*.8+(L<34?300:0);
+      for(let i=1;i<30&&sc<bs;i++){const[x,y]=curve(s,c,t,i/30);
+        if(x<6||x>BW-6||y<4||y>BH-6)sc+=400;
+        for(const k in N){const r=N[k],m=k==a||k==b?-3:6;if(x>r.x-m&&x<r.x+r.w+m&&y>r.y-m&&y<r.y+r.h+m)sc+=160}
+        for(const p of used)if(Math.hypot(p[0]-x,p[1]-y)<12)sc+=14}
+      for(const p of used)if(p[2]&&Math.hypot(p[0]-mid[0],p[1]-mid[1])<25)sc+=300;
+      if(sc<bs){bs=sc;best={s,c,t,mid}}}}
+  for(let i=0;i<=24;i++)used.push([...curve(best.s,best.c,best.t,i/24),i==12]);
+  return best}
+const nm=k=>N[k].n,ar=v=>v?' <span class="vl">⇢</span> ':' <span class="rq">→</span> ';
+/* 이어지는 화살표는 한 줄로, 같은 곳에서 갈라지면 쉼표로 묶는다 */
+function label(t){const c=[];parse(t).forEach(([a,b,v])=>{const l=c[c.length-1];
+  if(l&&l.v==v&&l.p[l.p.length-1]==a)l.p.push(b);
+  else if(l&&l.v==v&&l.p[l.p.length-2]==a)l.p[l.p.length-1]=[].concat(l.p[l.p.length-1],b);
+  else c.push({v,p:[a,b]})});
+  return c.map(l=>l.p.map(k=>[].concat(k).map(nm).join(', ')).join(ar(l.v))).join('<br>')}
+function show(v){
+  used=[];const[,t,d,st,tl]=V[v],on=new Set();let p='',b='';
+  st.forEach((s,i)=>parse(s[0]).forEach(([a,z,val])=>{on.add(a);on.add(z);const r=route(a,z);
+    p+=`<path class="e${val?' v':''}" data-s="${i}" marker-end="url(#${val?'av':'a'})" d="M${r.s}Q${r.c} ${r.t}"/>`;
+    b+=`<g data-s="${i}"><circle cx="${r.mid[0]}" cy="${r.mid[1]}" r="10.5" fill="var(${val?'--val':'--blue'})"/><text x="${r.mid[0]}" y="${r.mid[1]+4.5}" font-size="12.5" font-weight="700" style="fill:var(--on)">${i+1}</text></g>`}));
+  const mk=(id,c)=>`<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(${c})"/></marker>`;
+  const zones=(FLOW.zones||[]).map(([n,c1,c2])=>{const x=14+(c1-1)*PX,y=yOf(top)-24;
+    return`<rect x="${x}" y="${y}" width="${(c2-c1)*PX+192}" height="${yOf(bot)+104-y}" rx="8" fill="var(--soft)"/><text class="zone" x="${x+14}" y="${yOf(bot)+92}">${n}</text>`}).join('');
+  $('#svg').innerHTML=`<defs>${mk('a','--blue')}${mk('av','--val')}</defs>${zones}${p}`+
+  Object.entries(N).map(([k,r])=>{const c=r.x+r.w/2,m=r.y+r.h/2-(r.dir?8:0);return`<g class="n${r.kind=='ext'?' ext':''}${on.has(k)?'':' off'}"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="6"/><text x="${c}" y="${m-3}" font-size="15.5" font-weight="700">${r.n}</text><text x="${c}" y="${m+15}" font-size="13">${r.r}</text>${r.dir?`<text x="${c}" y="${m+35}" font-size="12.5" font-weight="700" style="fill:var(--blue)">${r.dir}</text>`:''}</g>`}).join('')+b;
+  $('#svg').setAttribute('aria-label',t+' 흐름 그림. 단계 설명은 목록에 있어요');
+  $('#panel').innerHTML=`<h2>${t}</h2><p>${d}</p><ol>${st.map((s,i)=>`<li><button data-i="${i}" aria-pressed="false"><span class="num">${i+1}</span><span><b>${label(s[0])}</b><br>${s[1]}${s[2]?`<code>${s[2]}</code>`:''}${s[3]?`<span class="ctx">실행 문맥: ${s[3]}</span>`:''}</span></button></li>`).join('')}</ol>`;
+  $('#tl').innerHTML=tl?`<h2>${tl.title}</h2><table><thead><tr>${tl.head.map(x=>`<th scope="col">${x}</th>`).join('')}</tr></thead><tbody>${tl.rows.map(([k,...c])=>`<tr><th scope="row">${k}</th>${c.map(x=>{const[q,n,hot]=[].concat(x);return`<td colspan="${n||1}"${hot?' class="hot"':''}>${q}</td>`}).join('')}</tr>`).join('')}</tbody></table>${tl.note?`<p>${tl.note}</p>`:''}`:'';
+  document.querySelectorAll('#tabs button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v==v));
+  try{history.replaceState(null,'','#'+v)}catch(e){}}
+
+const line=(c,dash)=>`<svg viewBox="0 0 58 24" aria-hidden="true"><path d="M2 12H46" stroke="var(${c})" stroke-width="2.6"${dash?' stroke-dasharray="6 4"':''}/><path d="M44 5L57 12L44 19z" fill="var(${c})"/></svg>`;
+const G=[...new Set(Object.values(V).map(v=>v[0]))];
+document.body.innerHTML=`<main><h1>${FLOW.title}</h1><p class="dim">${FLOW.intro||''} 기능을 고르면 거치는 모듈이 번호 순서로 나오고, 단계를 누르면 그 화살표만 보여요.</p>
+<section class="key" aria-label="화살표 방향의 의미"><div>${line('--blue')}<span><b>파란 실선 = 요청</b>시키는 쪽 → 일하는 쪽. 함수를 부르거나, 깨우거나, 값을 쓰는 방향이에요.</span></div>
+<div>${line('--val',1)}<span><b>주황 점선 = 값</b>값을 가진 쪽 → 받아 쓰는 쪽. 함수를 부르는 방향과는 반대일 수 있어요.</span></div>
+<div><svg viewBox="0 0 58 24" aria-hidden="true"><circle cx="29" cy="12" r="11" fill="var(--ink)"/><text x="29" y="16.5" text-anchor="middle" font-size="13" font-weight="700" fill="var(--bg)">1</text></svg><span><b>번호 = 실행 순서</b>번호가 같은 화살표는 한 단계예요. 점선 테두리 상자는 바깥 요소예요.</span></div></section>
+<div id="tabs">${G.map(g=>`<div role="group" aria-label="${g}"><span>${g}</span>${Object.keys(V).filter(k=>V[k][0]==g).map(k=>`<button data-v="${k}">${V[k][1]}</button>`).join('')}</div>`).join('')}</div>
+<div class="map"><div class="scroll"><svg id="svg" viewBox="0 0 ${BW} ${BH}" role="img" style="max-width:${BW*1.15}px;min-width:${Math.min(BW,940)*.8}px"></svg><div id="tl" class="tl"></div></div><section id="panel" aria-live="polite"></section></div>
+${FLOW.note?`<p class="dim" style="margin-top:20px;font-size:14px">${FLOW.note}</p>`:''}</main>`;
+$('#tabs').onclick=e=>{const b=e.target.closest('button');if(b)go(b.dataset.v)};
+$('#panel').onclick=e=>{const b=e.target.closest('button');if(!b)return;const on=b.getAttribute('aria-pressed')!='true';
+  document.querySelectorAll('#panel button').forEach(x=>x.setAttribute('aria-pressed',on&&x==b));
+  document.querySelectorAll('#svg [data-s]').forEach(x=>x.classList.toggle('fade',on&&x.dataset.s!=b.dataset.i))};
+const go=h=>{try{show(Object.hasOwn(V,h)?h:Object.keys(V)[0])}catch(e){$('#panel').innerHTML=`<p class="err">${e.message}</p>`;throw e}};
+addEventListener('hashchange',()=>go(location.hash.slice(1)));go(location.hash.slice(1));
+}
+</script>

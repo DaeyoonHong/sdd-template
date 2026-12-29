@@ -23,6 +23,7 @@ $RECYCLE.BIN/
 *.tmp
 *.bak
 *.log
+!verification/**/results/**/*.log
 
 # Office 잠금 파일
 ~$*

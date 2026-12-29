@@ -43,7 +43,15 @@
 
 ```text
 .
-├── docs/         문서
+├── docs/               문서
+│   ├── decisions/      기술적 결정과 명세 간 상충 검토
+│   ├── visual-guides/  이해를 돕는 HTML 시각 자료
+│   └── worklog/        작업 일지
+├── specs/              코드 생성의 기준이 되는 명세
+├── src/                명세를 기반으로 생성한 코드
+├── verification/       검증
+│   ├── scenario/       시나리오 테스트 (cases/: TC, results/: 결과)
+│   └── unit/           단위 테스트 (cases/: TC, results/: 결과)
 ├── .gitignore
 └── README.md
 ```
