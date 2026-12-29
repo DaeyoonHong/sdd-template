@@ -43,6 +43,7 @@
 
 ```text
 .
+├── confidential/       보안 자료 (Git에 올라가지 않음)
 ├── docs/               문서
 │   ├── decisions/      기술적 결정과 명세 간 상충 검토
 │   ├── visual-guides/  이해를 돕는 HTML 시각 자료
