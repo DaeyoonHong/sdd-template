@@ -45,7 +45,7 @@
 .
 ├── confidential/       보안 자료 (Git에 올라가지 않음)
 ├── docs/               문서
-│   ├── decisions/      기술적 결정과 명세 간 상충 검토
+│   ├── decisions/      기술적 결정과 명세 간 상충 기록 (ADR, 결정마다 파일 하나)
 │   ├── visual-guides/  이해를 돕는 HTML 시각 자료
 │   └── worklog/        작업 일지
 ├── specs/              코드 생성의 기준이 되는 명세
